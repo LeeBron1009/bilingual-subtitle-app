@@ -39,7 +39,7 @@ from pipeline import QUALITY_EST_MB_PER_MIN, PipelineError, process_job  # noqa:
 
 PASSWORD = os.environ.get("SUBTITLE_APP_PASSWORD", "")
 HOST = os.environ.get("SUBTITLE_HOST", "127.0.0.1")
-PORT = int(os.environ.get("SUBTITLE_PORT", "8765"))
+PORT = int(os.environ.get("SUBTITLE_PORT") or os.environ.get("PORT", "8765"))
 DATA_DIR = os.environ.get(
     "SUBTITLE_DATA_DIR",
     os.path.join(os.path.dirname(os.path.abspath(__file__)), "data"))
