@@ -1,0 +1,24 @@
+# Render 免費版部署設定（不用信用卡；512MB RAM、閒置 15 分鐘休眠、檔案不持久）
+# 密碼 SUBTITLE_APP_PASSWORD 在 Render 後台自己設定，不要寫進這個檔案。
+services:
+  - type: web
+    name: bilingual-subtitle-backend
+    runtime: docker
+    plan: free
+    region: singapore
+    dockerfilePath: ./backend/Dockerfile
+    dockerContext: ./backend
+    healthCheckPath: /api/health
+    envVars:
+      - key: SUBTITLE_APP_PASSWORD
+        sync: false
+      - key: SUBTITLE_HOST
+        value: 0.0.0.0
+      - key: SUBTITLE_DATA_DIR
+        value: /tmp/subtitle-data
+      - key: WHISPER_MODEL
+        value: small
+      - key: SUBTITLE_MAX_CONCURRENT
+        value: "1"
+      - key: SUBTITLE_MAX_QUEUED
+        value: "2"
