@@ -64,6 +64,27 @@
   :fullscreen .overlay .box { font-size: 1.5rem; }
   :fullscreen .controls { padding-left: 1rem; padding-right: 1rem; background: #000; }
   :fullscreen .controls .time { color: #ccc; }
+  .tabs { display: flex; gap: .5rem; margin-bottom: 1rem; flex-wrap: wrap; }
+  .tabs button { border-radius: 999px; border: 1px solid var(--border); background: var(--bg); color: var(--text); padding: .55rem 1.1rem; font-size: .95rem; cursor: pointer; min-height: 2.5rem; }
+  .tabs button[aria-pressed="true"] { background: var(--accent); color: var(--on-accent); border-color: var(--accent); font-weight: 700; }
+  label.field { display: block; margin-top: 1rem; font-weight: 600; font-size: .9rem; }
+  input[type="url"], input[type="text"], input[type="password"] {
+    display: block; margin-top: .4rem; width: 100%; font-size: 1rem; color: var(--text);
+    background: var(--bg); border: 1px solid var(--border); border-radius: .75rem; padding: .65rem .8rem;
+  }
+  .quality { display: flex; gap: .5rem; flex-wrap: wrap; margin-top: .4rem; }
+  .quality button { border-radius: 999px; border: 1px solid var(--border); background: var(--bg); color: var(--text); padding: .5rem .95rem; font-size: .9rem; cursor: pointer; min-height: 2.4rem; }
+  .quality button[aria-pressed="true"] { background: var(--accent); color: var(--on-accent); border-color: var(--accent); font-weight: 700; }
+  .actions { display: flex; gap: .5rem; flex-wrap: wrap; margin-top: 1.1rem; }
+  .actions button { border-radius: 999px; border: 1px solid var(--border); background: var(--surface); color: var(--text); padding: .6rem 1.2rem; font-size: .95rem; cursor: pointer; min-height: 2.6rem; }
+  .actions button.primary { background: var(--accent); color: var(--on-accent); border-color: var(--accent); font-weight: 700; }
+  .actions button:disabled { opacity: .55; cursor: default; }
+  .status { margin-top: 1rem; font-size: .92rem; line-height: 1.7; }
+  .status .err { color: #b3261e; font-weight: 600; }
+  @media (prefers-color-scheme: dark) { .status .err { color: #f2b8b5; } }
+  .progress-track { height: .65rem; background: var(--bg); border: 1px solid var(--border); border-radius: 999px; overflow: hidden; margin-top: .5rem; }
+  .progress-bar { height: 100%; width: 0%; background: var(--accent); transition: width .6s ease; }
+  .hint { font-size: .82rem; color: var(--dim); line-height: 1.6; margin-top: .35rem; }
 </style>
 </head>
 <body>
@@ -71,7 +92,8 @@
   <header>
     <div>
       <h1>雙語字幕播放器</h1>
-      <p class="sub">公開網站版：在瀏覽器本機選你自己的影片檔＋雙語 SRT（例如從 Muse 空間版下載的 SRT），檔案只留在你的裝置裡，不會上傳到任何伺服器。</p>
+      <p class="sub">公開網站版有兩種模式：「本機播放」選你自己的影片檔＋雙語 SRT，檔案只留在你的裝置；
+      「貼網址處理」把網址送到你自己的後端（你電腦上跑的程式）處理。這個公開站本身不處理、不存影片。</p>
     </div>
     <div>
       <p class="theme-name" id="themeName"></p>
@@ -79,10 +101,59 @@
     </div>
   </header>
 
-  <section class="card" aria-label="選擇檔案">
+  <section class="card" aria-label="選擇模式">
+    <div class="tabs" role="group" aria-label="模式">
+      <button id="tabLocal" type="button" aria-pressed="true">本機播放（影片＋SRT）</button>
+      <button id="tabRemote" type="button" aria-pressed="false">貼網址處理（自己的後端）</button>
+    </div>
+
+    <div id="remotePanel" hidden>
+      <div class="notice">
+        公開站本身不處理影片：貼的網址會送到<strong>你自己的後端</strong>（在你電腦上跑的程式，
+        用 yt-dlp 抓公開影片、faster-whisper 聽打、本機模型翻譯），處理好再回這裡播放。
+        還沒架後端？照 repo 裡 <code>backend/README.md</code> 在 Windows 雙擊
+        <code>start-windows.bat</code>，再用 Tailscale Funnel 或 Cloudflare Tunnel
+        把後端變成 HTTPS 網址填在下面。後端沒開或電腦關機時，這裡會連不上，屬正常。
+        <br />只支援 YouTube／Instagram／Facebook／X／Threads 公開影片；Threads 常擋自動抓取，
+        失敗請把影片存下來改用本機播放。不支援 TikTok。
+      </div>
+      <label class="field" for="backendUrl">後端網址（HTTPS）</label>
+      <input id="backendUrl" type="url" inputmode="url" autocomplete="off"
+             placeholder="https://你的電腦名.你的tailnet.ts.net" />
+      <label class="field" for="backendPassword">後端密碼（你啟動後端時自己設的）</label>
+      <input id="backendPassword" type="password" autocomplete="off"
+             placeholder="只存在這台裝置的瀏覽器，不會寫進網站" />
+      <div class="actions">
+        <button id="saveBackendBtn" type="button">儲存並測試連線</button>
+        <span class="status" id="backendStatus" role="status"></span>
+      </div>
+      <label class="field" for="videoUrl">影片網址</label>
+      <input id="videoUrl" type="url" inputmode="url" autocomplete="off"
+             placeholder="貼 YouTube／Instagram／Facebook／X／Threads 公開影片網址" />
+      <label class="field" for="keywords">人名／關鍵字（選填，幫忙認名字，逗號分隔）</label>
+      <input id="keywords" type="text" autocomplete="off" placeholder="例：Carmen, Jiwoo" />
+      <label class="field">畫質（估計大小）</label>
+      <div class="quality" id="qualityBox" role="group" aria-label="畫質">
+        <button type="button" data-quality="audio" aria-pressed="false">只要聲音（約 0.7 MB/分）</button>
+        <button type="button" data-quality="360" aria-pressed="false">360p（約 3.6 MB/分）</button>
+        <button type="button" data-quality="480" aria-pressed="true">480p（約 5.2 MB/分）</button>
+        <button type="button" data-quality="720" aria-pressed="false">720p（約 9.7 MB/分）</button>
+      </div>
+      <p class="hint">大小是估計值；處理速度依影片長度，聽打與翻譯都要時間，不是即時的，字幕也不保證百分之百精準。</p>
+      <div class="actions">
+        <button id="startJobBtn" class="primary" type="button">開始處理</button>
+        <button id="retryJobBtn" type="button" hidden>重新處理</button>
+        <button id="downloadSrtBtn" type="button" hidden>下載雙語 SRT</button>
+        <button id="deleteJobBtn" type="button" hidden>刪除這個工作</button>
+      </div>
+      <div class="status" id="jobStatus" role="status"></div>
+      <div class="progress-track" id="progressTrack" hidden><div class="progress-bar" id="progressBar"></div></div>
+    </div>
+
+    <div id="localPanel">
     <div class="notice">
-      公開網站版無法執行 yt-dlp／faster-whisper／背景處理，也不能貼網址抓影片、聽打或翻譯。
-      那些請回 Muse 空間版「雙語字幕 App」處理；處理好後下載雙語 SRT，再帶著影片檔來這裡看。
+      本機播放：選你自己的影片檔＋雙語 SRT（例如從 Muse 空間版或自己的後端下載的 SRT），
+      檔案只留在你的裝置裡，不會上傳到任何伺服器。
     </div>
     <label class="file" for="videoFile">1. 選影片檔（MP4／MOV／WebM）</label>
     <input id="videoFile" type="file" accept="video/mp4,video/quicktime,video/webm,.mp4,.mov,.webm" />
@@ -90,6 +161,7 @@
     <label class="file" for="srtFile">2. 選雙語 SRT 字幕檔（中文在上、原文在下）</label>
     <input id="srtFile" type="file" accept=".srt,text/plain" />
     <p class="picked" id="srtPicked"></p>
+    </div>
   </section>
 
   <div class="player-sticky" id="playerBox">
@@ -400,6 +472,230 @@ stage.addEventListener("click", function () {
     return;
   }
   clickTimer = setTimeout(function () { clickTimer = null; togglePlay(); }, 280);
+});
+
+
+// ---------- 貼網址處理（自己的後端） ----------
+var remote = {
+  quality: store.get("quality", "480"),
+  jobId: null,
+  pollTimer: null
+};
+$("backendUrl").value = store.get("backendUrl", "");
+$("backendPassword").value = store.get("backendPassword", "");
+document.querySelectorAll("#qualityBox button").forEach(function (btn) {
+  btn.setAttribute("aria-pressed", btn.dataset.quality === remote.quality ? "true" : "false");
+  btn.addEventListener("click", function () {
+    remote.quality = btn.dataset.quality;
+    store.set("quality", remote.quality);
+    document.querySelectorAll("#qualityBox button").forEach(function (b) {
+      b.setAttribute("aria-pressed", b.dataset.quality === remote.quality ? "true" : "false");
+    });
+  });
+});
+
+function setMode(remoteMode) {
+  $("tabLocal").setAttribute("aria-pressed", remoteMode ? "false" : "true");
+  $("tabRemote").setAttribute("aria-pressed", remoteMode ? "true" : "false");
+  $("localPanel").hidden = remoteMode;
+  $("remotePanel").hidden = !remoteMode;
+  store.set("mode", remoteMode ? "remote" : "local");
+}
+$("tabLocal").addEventListener("click", function () { setMode(false); });
+$("tabRemote").addEventListener("click", function () { setMode(true); });
+setMode(store.get("mode", "local") === "remote");
+
+function backendBase() {
+  return $("backendUrl").value.trim().replace(/\/+$/, "");
+}
+function backendHeaders() {
+  return { "Authorization": "Bearer " + $("backendPassword").value,
+           "Content-Type": "application/json" };
+}
+function jobStatus(html, isError) {
+  $("jobStatus").innerHTML = isError ? '<span class="err">' + html + "</span>" : html;
+}
+function escapeHtml(t) {
+  return String(t == null ? "" : t).replace(/[&<>"']/g, function (c) {
+    return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c];
+  });
+}
+async function backendFetch(path, options) {
+  var base = backendBase();
+  if (!base) throw new Error("請先填後端網址。還沒架後端的話，照 backend/README.md 啟動後再填。");
+  var resp;
+  try {
+    resp = await fetch(base + path, options || {});
+  } catch (e) {
+    throw new Error("連不上後端。請確認：電腦開著、後端程式在跑、通道（Tailscale/Cloudflare）開著、網址沒填錯。");
+  }
+  var data = null;
+  try { data = await resp.json(); } catch (e) {}
+  if (!resp.ok) {
+    throw new Error((data && data.error) || ("後端回應錯誤（" + resp.status + "）"));
+  }
+  return data;
+}
+
+$("saveBackendBtn").addEventListener("click", async function () {
+  store.set("backendUrl", backendBase());
+  store.set("backendPassword", $("backendPassword").value);
+  $("backendStatus").textContent = "測試連線中…";
+  try {
+    var health = await backendFetch("/api/health");
+    $("backendStatus").textContent = health && health.ok
+      ? "連線成功，後端有在跑。可以貼網址處理了。"
+      : "後端有回應但狀態異常。";
+  } catch (e) {
+    $("backendStatus").textContent = e.message;
+  }
+});
+
+function isTikTokUrl(u) {
+  try {
+    var h = new URL(u).hostname.toLowerCase();
+    return h === "tiktok.com" || h.endsWith(".tiktok.com");
+  } catch (e) { return false; }
+}
+
+async function startJob() {
+  var url = $("videoUrl").value.trim();
+  if (!url) { jobStatus("請先貼影片網址。", true); return; }
+  if (isTikTokUrl(url)) {
+    jobStatus("不好意思，這個工具不支援 TikTok。請改貼 YouTube／Instagram／Facebook／X／Threads 的公開影片，或把影片存下來用本機播放。", true);
+    return;
+  }
+  store.set("backendUrl", backendBase());
+  store.set("backendPassword", $("backendPassword").value);
+  $("startJobBtn").disabled = true;
+  $("retryJobBtn").hidden = true;
+  $("downloadSrtBtn").hidden = true;
+  $("deleteJobBtn").hidden = true;
+  jobStatus("送到你的後端排隊中…");
+  try {
+    var job = await backendFetch("/api/jobs", {
+      method: "POST", headers: backendHeaders(),
+      body: JSON.stringify({ url: url, keywords: $("keywords").value, quality: remote.quality })
+    });
+    remote.jobId = job.id;
+    if (job.hint) jobStatus(escapeHtml(job.hint));
+    pollJob();
+  } catch (e) {
+    jobStatus(escapeHtml(e.message), true);
+    $("startJobBtn").disabled = false;
+  }
+}
+$("startJobBtn").addEventListener("click", startJob);
+
+function pollJob() {
+  if (remote.pollTimer) clearTimeout(remote.pollTimer);
+  remote.pollTimer = setTimeout(async function () {
+    if (!remote.jobId) return;
+    try {
+      var job = await backendFetch("/api/jobs/" + remote.jobId,
+                                   { headers: backendHeaders() });
+      $("progressTrack").hidden = false;
+      $("progressBar").style.width = (job.progressPct || 0) + "%";
+      if (job.status === "ready") {
+        jobStatus("處理完成，載入播放器中…");
+        await loadResult();
+        $("startJobBtn").disabled = false;
+        return;
+      }
+      if (job.status === "failed") {
+        jobStatus("處理失敗：" + escapeHtml(job.error || "未知原因"), true);
+        $("retryJobBtn").hidden = false;
+        $("deleteJobBtn").hidden = false;
+        $("startJobBtn").disabled = false;
+        return;
+      }
+      jobStatus("背景處理中：" + escapeHtml(job.stage || job.status) +
+                "（" + (job.progressPct || 0) + "%）可以先離開這一頁，處理在你的後端跑。");
+      pollJob();
+    } catch (e) {
+      jobStatus(escapeHtml(e.message), true);
+      $("startJobBtn").disabled = false;
+    }
+  }, 2000);
+}
+
+async function loadResult() {
+  var result = await backendFetch("/api/jobs/" + remote.jobId + "/result",
+                                   { headers: backendHeaders() });
+  state.cues = (result.cues || []).map(function (c) {
+    return { startMs: c.startMs, endMs: c.endMs, zh: c.zh || "", original: c.original || "" };
+  });
+  if (video.src && video.src.indexOf("blob:") === 0) URL.revokeObjectURL(video.src);
+  video.src = backendBase() + result.mediaUrl;
+  video.load();
+  renderCues();
+  var bits = ["完成：" + escapeHtml(result.title || "影片"),
+              "來源 " + escapeHtml(result.sourceLabel || ""),
+              escapeHtml(result.cueSource || ""),
+              "共 " + state.cues.length + " 句"];
+  if (result.warnings && result.warnings.length) {
+    bits.push("提醒：" + result.warnings.map(escapeHtml).join("；"));
+  }
+  if (result.translationNote) bits.push(escapeHtml(result.translationNote));
+  jobStatus(bits.filter(Boolean).join("<br />"));
+  $("progressBar").style.width = "100%";
+  $("downloadSrtBtn").hidden = false;
+  $("deleteJobBtn").hidden = false;
+  $("retryJobBtn").hidden = false;
+  document.getElementById("playerBox").scrollIntoView({ behavior: "smooth" });
+}
+
+$("retryJobBtn").addEventListener("click", async function () {
+  if (!remote.jobId) return;
+  $("retryJobBtn").hidden = true;
+  $("startJobBtn").disabled = true;
+  jobStatus("重新排隊處理中…");
+  try {
+    await backendFetch("/api/jobs/" + remote.jobId + "/retry",
+                       { method: "POST", headers: backendHeaders() });
+    pollJob();
+  } catch (e) {
+    jobStatus(escapeHtml(e.message), true);
+    $("startJobBtn").disabled = false;
+  }
+});
+
+$("downloadSrtBtn").addEventListener("click", async function () {
+  if (!remote.jobId) return;
+  try {
+    var resp = await fetch(backendBase() + "/api/jobs/" + remote.jobId + "/srt",
+                           { headers: backendHeaders() });
+    if (!resp.ok) throw new Error("SRT 下載失敗（" + resp.status + "）");
+    var blob = await resp.blob();
+    var a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = "bilingual-subtitles.srt";
+    a.click();
+    setTimeout(function () { URL.revokeObjectURL(a.href); }, 5000);
+  } catch (e) {
+    jobStatus(escapeHtml(e.message), true);
+  }
+});
+
+$("deleteJobBtn").addEventListener("click", async function () {
+  if (!remote.jobId) return;
+  if (!confirm("刪除這個工作？後端上的媒體和字幕會一起清掉。")) return;
+  try {
+    await backendFetch("/api/jobs/" + remote.jobId,
+                       { method: "DELETE", headers: backendHeaders() });
+    remote.jobId = null;
+    state.cues = [];
+    video.removeAttribute("src");
+    video.load();
+    renderCues();
+    $("downloadSrtBtn").hidden = true;
+    $("deleteJobBtn").hidden = true;
+    $("retryJobBtn").hidden = true;
+    $("progressTrack").hidden = true;
+    jobStatus("已刪除，後端檔案清乾淨了。");
+  } catch (e) {
+    jobStatus(escapeHtml(e.message), true);
+  }
 });
 
 renderCues();
