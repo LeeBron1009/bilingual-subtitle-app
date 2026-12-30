@@ -1,0 +1,409 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<meta name="color-scheme" content="light dark" />
+<title>雙語字幕播放器（公開網站版）</title>
+<style>
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    font-family: "PingFang TC", "Noto Sans TC", "Microsoft JhengHei", system-ui, sans-serif;
+    background: var(--bg); color: var(--text);
+    -webkit-tap-highlight-color: transparent;
+  }
+  .wrap { max-width: 64rem; margin: 0 auto; padding: 0 1rem 3rem; }
+  header { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: .75rem; padding: 1.25rem 0; }
+  h1 { font-size: 1.5rem; margin: 0; }
+  .sub { color: var(--dim); font-size: .875rem; line-height: 1.6; max-width: 38rem; margin-top: .25rem; }
+  .themes { display: flex; gap: .5rem; align-items: center; }
+  .themes button { width: 2.25rem; height: 2.25rem; border-radius: 999px; border: 2px solid var(--border); cursor: pointer; padding: 0; }
+  .themes button[aria-pressed="true"] { border-color: var(--text); box-shadow: 0 0 0 2px var(--bg), 0 0 0 4px var(--text); }
+  .theme-name { font-size: .75rem; color: var(--dim); text-align: right; margin-bottom: .25rem; }
+  .card { background: var(--surface); border: 1px solid var(--border); border-radius: 1.5rem; padding: 1.25rem; }
+  .notice { border: 1px solid var(--border); background: var(--bg); border-radius: 1rem; padding: .75rem 1rem; font-size: .875rem; line-height: 1.7; }
+  label.file { display: block; margin-top: 1rem; font-weight: 600; font-size: .9rem; }
+  input[type="file"] { display: block; margin-top: .4rem; width: 100%; font-size: .9rem; color: var(--text); }
+  .picked { font-size: .8rem; color: var(--dim); margin-top: .25rem; }
+  .player-sticky { position: sticky; top: 0; z-index: 20; background: var(--bg); padding: .25rem 0 .5rem; margin-top: 1.5rem; }
+  .stage { position: relative; width: 100%; aspect-ratio: 16/9; max-height: 52vh; background: #000; border-radius: 1rem; overflow: hidden; }
+  .stage video { width: 100%; height: 100%; object-fit: contain; display: block; }
+  .overlay { position: absolute; left: 0; right: 0; bottom: 0; display: flex; justify-content: center; padding: 0 7rem .75rem 1rem; pointer-events: none; }
+  .overlay .box { max-width: 48rem; background: rgba(0,0,0,.7); border-radius: .5rem; padding: .5rem 1rem; text-align: center; font-size: 1.125rem; }
+  .overlay .zh { color: #fff; font-weight: 600; line-height: 1.4; margin: 0; }
+  .overlay .orig { color: rgba(255,255,255,.85); font-size: .82em; line-height: 1.4; margin: .15rem 0 0; }
+  .overlay .gap { background: rgba(0,0,0,.45); color: rgba(255,255,255,.75); border-radius: .5rem; padding: .25rem .75rem; font-size: .875rem; }
+  .bigplay { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; pointer-events: none; }
+  .bigplay span { width: 4rem; height: 4rem; border-radius: 999px; background: rgba(0,0,0,.55); color: #fff; display: flex; align-items: center; justify-content: center; font-size: 1.5rem; }
+  .fs-btn { position: absolute; right: .75rem; bottom: .75rem; background: rgba(0,0,0,.6); color: #fff; border: 0; border-radius: 999px; padding: .5rem .9rem; font-size: .875rem; font-weight: 600; cursor: pointer; }
+  .theatre-hint { position: absolute; left: .75rem; top: .75rem; background: rgba(0,0,0,.6); color: #fff; border-radius: 999px; padding: .25rem .75rem; font-size: .75rem; }
+  .controls { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; padding-top: .5rem; }
+  .controls button { border-radius: 999px; border: 1px solid var(--border); background: var(--surface); color: var(--text); padding: .45rem .9rem; font-size: .875rem; cursor: pointer; min-height: 2.25rem; }
+  .controls button.primary { background: var(--accent); color: var(--on-accent); border-color: var(--accent); font-weight: 700; padding: .45rem 1.4rem; }
+  .controls button[aria-pressed="true"] { background: var(--accent); color: var(--on-accent); border-color: var(--accent); }
+  .controls .time { font-size: .875rem; color: var(--dim); font-variant-numeric: tabular-nums; }
+  .controls input[type="range"] { flex: 1; min-width: 7rem; }
+  .cue-list { margin-top: .75rem; max-height: 70vh; overflow-y: auto; border: 1px solid var(--border); border-radius: 1rem; background: var(--surface); }
+  .cue { display: block; width: 100%; text-align: left; background: none; border: 0; border-bottom: 1px solid var(--border); padding: .75rem 1rem; cursor: pointer; color: var(--text); font: inherit; }
+  .cue:last-child { border-bottom: 0; }
+  .cue.active { background: var(--highlight); box-shadow: inset 4px 0 0 var(--accent); }
+  .cue .t { display: block; font-size: .75rem; color: var(--dim); font-variant-numeric: tabular-nums; margin-bottom: .25rem; }
+  .cue .zh { display: block; line-height: 1.6; }
+  .cue.active .zh { font-weight: 700; }
+  .cue .orig { display: block; font-size: .875rem; color: var(--dim); line-height: 1.6; }
+  .empty { padding: 2.5rem 1rem; text-align: center; color: var(--dim); font-size: .875rem; line-height: 1.7; }
+  .theatre { position: fixed; inset: 0; z-index: 50; background: #000; display: flex; flex-direction: column; margin: 0; padding: 0; }
+  .theatre .stage { flex: 1; aspect-ratio: auto; max-height: none; border-radius: 0; }
+  .theatre .overlay .box { font-size: 1.5rem; }
+  .theatre .controls { padding: .5rem 1rem; background: #000; }
+  .theatre .controls .time { color: #ccc; }
+  :fullscreen { display: flex; flex-direction: column; height: 100%; }
+  :fullscreen .stage { aspect-ratio: auto; max-height: none; flex: 1; min-height: 0; border-radius: 0; }
+  :fullscreen { background: #000; }
+  :fullscreen .overlay .box { font-size: 1.5rem; }
+  :fullscreen .controls { padding-left: 1rem; padding-right: 1rem; background: #000; }
+  :fullscreen .controls .time { color: #ccc; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div>
+      <h1>雙語字幕播放器</h1>
+      <p class="sub">公開網站版：在瀏覽器本機選你自己的影片檔＋雙語 SRT（例如從 Muse 空間版下載的 SRT），檔案只留在你的裝置裡，不會上傳到任何伺服器。</p>
+    </div>
+    <div>
+      <p class="theme-name" id="themeName"></p>
+      <div class="themes" id="themes" role="group" aria-label="主題顏色"></div>
+    </div>
+  </header>
+
+  <section class="card" aria-label="選擇檔案">
+    <div class="notice">
+      公開網站版無法執行 yt-dlp／faster-whisper／背景處理，也不能貼網址抓影片、聽打或翻譯。
+      那些請回 Muse 空間版「雙語字幕 App」處理；處理好後下載雙語 SRT，再帶著影片檔來這裡看。
+    </div>
+    <label class="file" for="videoFile">1. 選影片檔（MP4／MOV／WebM）</label>
+    <input id="videoFile" type="file" accept="video/mp4,video/quicktime,video/webm,.mp4,.mov,.webm" />
+    <p class="picked" id="videoPicked"></p>
+    <label class="file" for="srtFile">2. 選雙語 SRT 字幕檔（中文在上、原文在下）</label>
+    <input id="srtFile" type="file" accept=".srt,text/plain" />
+    <p class="picked" id="srtPicked"></p>
+  </section>
+
+  <div class="player-sticky" id="playerBox">
+    <div class="stage" id="stage" role="button" aria-label="播放或暫停（點兩下全螢幕）">
+      <video id="video" playsinline preload="metadata"></video>
+      <div class="bigplay" id="bigPlay"><span>▶</span></div>
+      <div class="overlay" id="overlay"></div>
+      <p class="theatre-hint" id="theatreHint" hidden>劇院模式・橫放手機看更清楚</p>
+      <button class="fs-btn" id="fsBtn" type="button">全螢幕</button>
+    </div>
+    <div class="controls">
+      <button class="primary" id="playBtn" type="button">播放</button>
+      <button id="prevBtn" type="button">上一句</button>
+      <button id="replayBtn" type="button">重播這句</button>
+      <button id="nextBtn" type="button">下一句</button>
+      <span class="time" id="timeLabel">0:00 / 0:00</span>
+      <input id="seek" type="range" min="0" max="0" step="0.1" value="0" aria-label="播放進度" />
+    </div>
+    <div class="controls">
+      <button id="zhBtn" type="button" aria-pressed="true">中文</button>
+      <button id="origBtn" type="button" aria-pressed="true">原文</button>
+      <button id="scrollBtn" type="button" aria-pressed="true">自動捲動</button>
+      <span class="time">速度</span>
+      <button class="speed" data-speed="0.75" type="button" aria-pressed="false">0.75×</button>
+      <button class="speed" data-speed="1" type="button" aria-pressed="true">1×</button>
+      <button class="speed" data-speed="1.25" type="button" aria-pressed="false">1.25×</button>
+    </div>
+  </div>
+
+  <div class="cue-list" id="cueList">
+    <p class="empty">選好影片和 SRT 後，字幕會出現在這裡。<br />點任一句可以跳到該秒播放。</p>
+  </div>
+</div>
+
+<script>
+"use strict";
+// 莫蘭迪六色主題（與 Muse 空間版一致）
+var THEMES = [
+  { id: "oat", name: "燕麥米",
+    light: { bg:"#ece7dd", surface:"#f7f3ea", text:"#3d3830", dim:"#6f675a", border:"#d8d0bf", accent:"#6f5f45", onAccent:"#ffffff", highlight:"#e2d9c6", swatch:"#d9cdb2" },
+    dark:  { bg:"#26231e", surface:"#322e27", text:"#efe9dc", dim:"#b3a893", border:"#454034", accent:"#c9b48c", onAccent:"#2a251c", highlight:"#453d2f", swatch:"#c9b48c" } },
+  { id: "mist", name: "霧藍灰",
+    light: { bg:"#e6ebee", surface:"#f4f7f8", text:"#2e3a40", dim:"#5d6d75", border:"#ccd6db", accent:"#4f6b7a", onAccent:"#ffffff", highlight:"#d7e2e8", swatch:"#a9bfca" },
+    dark:  { bg:"#1f262b", surface:"#2a333a", text:"#e8eff2", dim:"#a7b6be", border:"#3d4a52", accent:"#9db8c6", onAccent:"#1d2a31", highlight:"#37474f", swatch:"#9db8c6" } },
+  { id: "sage", name: "鼠尾草綠",
+    light: { bg:"#e6ebe2", surface:"#f4f7f1", text:"#33402f", dim:"#5f6d59", border:"#ccd6c4", accent:"#52684c", onAccent:"#ffffff", highlight:"#d9e4d2", swatch:"#b3c4a8" },
+    dark:  { bg:"#22281f", surface:"#2e362a", text:"#eaf0e4", dim:"#adb9a4", border:"#414d3a", accent:"#a9bf9c", onAccent:"#22301f", highlight:"#3c4a36", swatch:"#a9bf9c" } },
+  { id: "milk", name: "奶茶杏",
+    light: { bg:"#f0e6da", surface:"#faf4ec", text:"#443729", dim:"#75604c", border:"#e0d0bc", accent:"#7d5a3a", onAccent:"#ffffff", highlight:"#ecdcc8", swatch:"#dec3a4" },
+    dark:  { bg:"#2a221b", surface:"#382d23", text:"#f4eadd", dim:"#c2ab93", border:"#4d3f30", accent:"#d3ae84", onAccent:"#33251a", highlight:"#4a3a2a", swatch:"#d3ae84" } },
+  { id: "rose", name: "灰玫瑰粉",
+    light: { bg:"#efe4e4", surface:"#faf3f3", text:"#453335", dim:"#755c60", border:"#e2cfd1", accent:"#7f5058", onAccent:"#ffffff", highlight:"#ecd9db", swatch:"#d8b4b9" },
+    dark:  { bg:"#2b2123", surface:"#382b2e", text:"#f6e9ea", dim:"#c4a6aa", border:"#4f3c40", accent:"#d2a3ab", onAccent:"#352226", highlight:"#4c383c", swatch:"#d2a3ab" } },
+  { id: "lavender", name: "霧紫灰",
+    light: { bg:"#e9e6ef", surface:"#f6f4fa", text:"#38334a", dim:"#655f7a", border:"#d5d0e2", accent:"#5b5378", onAccent:"#ffffff", highlight:"#ded9ec", swatch:"#bfb8d6" },
+    dark:  { bg:"#242230", surface:"#302d40", text:"#edeaf6", dim:"#b0aac4", border:"#443f5c", accent:"#b3aad2", onAccent:"#272340", highlight:"#3f3a58", swatch:"#b3aad2" } }
+];
+
+var store = {
+  get: function (k, d) { try { var v = localStorage.getItem("bilingual-subtitle-" + k); return v === null ? d : v; } catch (e) { return d; } },
+  set: function (k, v) { try { localStorage.setItem("bilingual-subtitle-" + k, v); } catch (e) {} }
+};
+
+var state = {
+  themeId: store.get("theme", "mist"),
+  showZh: store.get("showZh", "1") !== "0",
+  showOriginal: store.get("showOriginal", "1") !== "0",
+  autoScroll: store.get("autoScroll", "1") !== "0",
+  speed: Number(store.get("speed", "1")) || 1,
+  cues: [],
+  activeIdx: -1,
+  theatre: false
+};
+
+var $ = function (id) { return document.getElementById(id); };
+var video = $("video"), stage = $("stage"), overlay = $("overlay"), cueList = $("cueList");
+
+function applyTheme() {
+  var dark = window.matchMedia("(prefers-color-scheme: dark)").matches;
+  var theme = THEMES.filter(function (t) { return t.id === state.themeId; })[0] || THEMES[1];
+  var v = dark ? theme.dark : theme.light;
+  var root = document.documentElement.style;
+  root.setProperty("--bg", v.bg); root.setProperty("--surface", v.surface);
+  root.setProperty("--text", v.text); root.setProperty("--dim", v.dim);
+  root.setProperty("--border", v.border); root.setProperty("--accent", v.accent);
+  root.setProperty("--on-accent", v.onAccent); root.setProperty("--highlight", v.highlight);
+  $("themeName").textContent = "主題：" + theme.name;
+  var box = $("themes");
+  box.innerHTML = "";
+  THEMES.forEach(function (t) {
+    var b = document.createElement("button");
+    b.type = "button";
+    b.title = t.name;
+    b.setAttribute("aria-label", "主題：" + t.name);
+    b.setAttribute("aria-pressed", t.id === state.themeId ? "true" : "false");
+    b.style.backgroundColor = (dark ? t.dark : t.light).swatch;
+    b.addEventListener("click", function () {
+      state.themeId = t.id; store.set("theme", t.id); applyTheme();
+    });
+    box.appendChild(b);
+  });
+}
+window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", applyTheme);
+applyTheme();
+
+function fmt(sec) {
+  if (!isFinite(sec) || sec < 0) sec = 0;
+  var m = Math.floor(sec / 60), s = Math.floor(sec % 60);
+  return m + ":" + String(s).padStart(2, "0");
+}
+
+function parseSrt(text) {
+  var cues = [];
+  var blocks = text.replace(/^﻿/, "").replace(/\r\n/g, "\n").split(/\n\n+/);
+  blocks.forEach(function (block) {
+    var lines = block.split("\n").filter(function (l) { return l.trim() !== ""; });
+    var timeLine = null, idx = -1;
+    for (var i = 0; i < lines.length; i++) {
+      if (/-->/.test(lines[i])) { timeLine = lines[i]; idx = i; break; }
+    }
+    if (!timeLine) return;
+    var m = timeLine.match(/(\d+):(\d+):(\d+)[,.](\d+)\s*-->\s*(\d+):(\d+):(\d+)[,.](\d+)/);
+    if (!m) return;
+    var start = ((+m[1]) * 3600 + (+m[2]) * 60 + (+m[3])) * 1000 + (+m[4]);
+    var end = ((+m[5]) * 3600 + (+m[6]) * 60 + (+m[7])) * 1000 + (+m[8]);
+    var textLines = lines.slice(idx + 1);
+    if (textLines.length === 0) return;
+    // 雙語 SRT：中文在上、原文在下；只有一行就當中文
+    var zh = textLines[0];
+    var original = textLines.slice(1).join(" ");
+    cues.push({ startMs: start, endMs: end, zh: zh, original: original });
+  });
+  cues.sort(function (a, b) { return a.startMs - b.startMs; });
+  return cues;
+}
+
+function renderCues() {
+  cueList.innerHTML = "";
+  if (state.cues.length === 0) {
+    cueList.innerHTML = '<p class="empty">選好影片和 SRT 後，字幕會出現在這裡。<br />點任一句可以跳到該秒播放。</p>';
+    return;
+  }
+  state.cues.forEach(function (cue, i) {
+    var b = document.createElement("button");
+    b.type = "button";
+    b.className = "cue";
+    b.dataset.idx = String(i);
+    var t = document.createElement("span"); t.className = "t"; t.textContent = fmt(cue.startMs / 1000);
+    b.appendChild(t);
+    if (state.showZh) { var z = document.createElement("span"); z.className = "zh"; z.textContent = cue.zh; b.appendChild(z); }
+    if (state.showOriginal && cue.original) { var o = document.createElement("span"); o.className = "orig"; o.textContent = cue.original; b.appendChild(o); }
+    if (!state.showZh && !state.showOriginal) { var n = document.createElement("span"); n.className = "orig"; n.textContent = "（中文與原文都關閉中）"; b.appendChild(n); }
+    b.setAttribute("aria-label", "跳到 " + fmt(cue.startMs / 1000) + "：" + (cue.zh || cue.original));
+    b.addEventListener("click", function () { seekTo(cue.startMs / 1000, true); });
+    cueList.appendChild(b);
+  });
+  state.activeIdx = -1;
+  updateSync();
+}
+
+function seekTo(sec, play) {
+  video.currentTime = Math.max(0, sec);
+  if (play) video.play().catch(function () {});
+  updateSync();
+}
+
+function updateSync() {
+  var tMs = video.currentTime * 1000;
+  var idx = -1;
+  for (var i = 0; i < state.cues.length; i++) {
+    if (state.cues[i].startMs <= tMs) idx = i; else break;
+  }
+  var cue = idx >= 0 ? state.cues[idx] : null;
+  var overlayCue = cue && tMs <= cue.endMs + 1200 ? cue : null;
+
+  overlay.innerHTML = "";
+  if (state.showZh || state.showOriginal) {
+    if (overlayCue) {
+      var box = document.createElement("div"); box.className = "box";
+      if (state.showZh) { var z = document.createElement("p"); z.className = "zh"; z.textContent = overlayCue.zh; box.appendChild(z); }
+      if (state.showOriginal && overlayCue.original) { var o = document.createElement("p"); o.className = "orig"; o.textContent = overlayCue.original; box.appendChild(o); }
+      overlay.appendChild(box);
+    } else if (state.cues.length > 0) {
+      var gap = document.createElement("div"); gap.className = "gap"; gap.textContent = "♪ 這段沒有字幕";
+      overlay.appendChild(gap);
+    }
+  }
+
+  var highlightIdx = overlayCue ? idx : -1;
+  if (highlightIdx !== state.activeIdx) {
+    var prev = cueList.querySelector(".cue.active");
+    if (prev) prev.classList.remove("active");
+    state.activeIdx = highlightIdx;
+    if (highlightIdx >= 0) {
+      var el = cueList.querySelector('.cue[data-idx="' + highlightIdx + '"]');
+      if (el) {
+        el.classList.add("active");
+        if (state.autoScroll && !state.theatre && !document.fullscreenElement) {
+          cueList.scrollTo({ top: Math.max(0, el.offsetTop - cueList.offsetTop - 8), behavior: "smooth" });
+        }
+      }
+    }
+  }
+  $("timeLabel").textContent = fmt(video.currentTime) + " / " + fmt(video.duration || 0);
+  var seek = $("seek");
+  if (video.duration) { seek.max = String(video.duration); if (document.activeElement !== seek) seek.value = String(video.currentTime); }
+  $("playBtn").textContent = video.paused ? "播放" : "暫停";
+  $("bigPlay").style.display = video.paused && video.src ? "flex" : "none";
+}
+
+video.addEventListener("timeupdate", updateSync);
+video.addEventListener("play", updateSync);
+video.addEventListener("pause", updateSync);
+video.addEventListener("loadedmetadata", function () { video.playbackRate = state.speed; updateSync(); });
+video.addEventListener("ended", updateSync);
+
+$("videoFile").addEventListener("change", function (e) {
+  var f = e.target.files && e.target.files[0];
+  if (!f) return;
+  if (video.src) URL.revokeObjectURL(video.src);
+  video.src = URL.createObjectURL(f);
+  $("videoPicked").textContent = "已選：" + f.name + "（只在本機播放，不上傳）";
+  updateSync();
+});
+$("srtFile").addEventListener("change", function (e) {
+  var f = e.target.files && e.target.files[0];
+  if (!f) return;
+  f.text().then(function (text) {
+    state.cues = parseSrt(text);
+    $("srtPicked").textContent = state.cues.length > 0
+      ? "已選：" + f.name + "，共 " + state.cues.length + " 句（只在本機讀取，不上傳）"
+      : "這個檔案讀不到字幕句，請確認是 SRT 格式。";
+    renderCues();
+  });
+});
+
+function togglePlay() {
+  if (!video.src) return;
+  if (video.paused) video.play().catch(function () {}); else video.pause();
+}
+$("playBtn").addEventListener("click", togglePlay);
+
+function jump(dir) {
+  if (state.cues.length === 0) return;
+  var tMs = video.currentTime * 1000, idx = -1;
+  for (var i = 0; i < state.cues.length; i++) { if (state.cues[i].startMs <= tMs) idx = i; else break; }
+  var target = dir === 0 ? Math.max(0, idx) : dir < 0 ? Math.max(0, idx - 1) : Math.min(state.cues.length - 1, idx + 1);
+  seekTo(state.cues[target].startMs / 1000, true);
+}
+$("prevBtn").addEventListener("click", function () { jump(-1); });
+$("replayBtn").addEventListener("click", function () { jump(0); });
+$("nextBtn").addEventListener("click", function () { jump(1); });
+$("seek").addEventListener("input", function (e) { seekTo(Number(e.target.value), !video.paused); });
+
+function bindToggle(id, key) {
+  var btn = $(id);
+  btn.setAttribute("aria-pressed", state[key] ? "true" : "false");
+  btn.addEventListener("click", function () {
+    state[key] = !state[key];
+    store.set(key, state[key] ? "1" : "0");
+    btn.setAttribute("aria-pressed", state[key] ? "true" : "false");
+    renderCues();
+  });
+}
+bindToggle("zhBtn", "showZh");
+bindToggle("origBtn", "showOriginal");
+bindToggle("scrollBtn", "autoScroll");
+
+document.querySelectorAll(".speed").forEach(function (btn) {
+  var s = Number(btn.dataset.speed);
+  btn.setAttribute("aria-pressed", state.speed === s ? "true" : "false");
+  btn.addEventListener("click", function () {
+    state.speed = s; store.set("speed", String(s));
+    video.playbackRate = s;
+    document.querySelectorAll(".speed").forEach(function (b) {
+      b.setAttribute("aria-pressed", Number(b.dataset.speed) === s ? "true" : "false");
+    });
+  });
+});
+
+// 全螢幕：容器真全螢幕（影片＋疊字＋控制列）；iPhone 不支援時改劇院模式，不用原生全螢幕（會丟字幕）
+function toggleFullscreen() {
+  var box = $("playerBox");
+  if (document.fullscreenElement) { document.exitFullscreen().catch(function () {}); return; }
+  if (state.theatre) { setTheatre(false); return; }
+  if (typeof box.requestFullscreen === "function") {
+    box.requestFullscreen().catch(function () { setTheatre(true); });
+  } else {
+    setTheatre(true);
+  }
+}
+function setTheatre(on) {
+  state.theatre = on;
+  $("playerBox").classList.toggle("theatre", on);
+  $("theatreHint").hidden = !on;
+  $("fsBtn").textContent = on ? "退出全螢幕" : "全螢幕";
+}
+$("fsBtn").addEventListener("click", function (e) { e.stopPropagation(); toggleFullscreen(); });
+document.addEventListener("fullscreenchange", function () {
+  $("fsBtn").textContent = document.fullscreenElement ? "退出全螢幕" : "全螢幕";
+});
+
+var clickTimer = null;
+stage.addEventListener("click", function () {
+  if (clickTimer !== null) {
+    clearTimeout(clickTimer); clickTimer = null;
+    toggleFullscreen();
+    return;
+  }
+  clickTimer = setTimeout(function () { clickTimer = null; togglePlay(); }, 280);
+});
+
+renderCues();
+updateSync();
+</script>
+</body>
+</html>
