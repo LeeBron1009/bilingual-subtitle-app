@@ -1,0 +1,13 @@
+services:
+  subtitle-backend:
+    build: .
+    ports:
+      - "127.0.0.1:8765:8765"
+    environment:
+      # 在同資料夾建 .env 寫 SUBTITLE_APP_PASSWORD=你的密碼（不要把 .env 上傳到 GitHub）
+      SUBTITLE_APP_PASSWORD: "${SUBTITLE_APP_PASSWORD:?請先在 .env 設定 SUBTITLE_APP_PASSWORD}"
+      # WHISPER_MODEL: "small"   # 電腦較慢或下載不到 turbo 時取消註解
+    volumes:
+      - ./data:/data
+      - ./models:/app/models
+    restart: unless-stopped
