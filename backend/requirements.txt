@@ -1,5 +1,5 @@
 # 後端相依（全部免費、本機執行；不需要付費 API 或註冊服務）
-yt-dlp>=2024.0
+yt-dlp[default,deno]>=2026.12
 faster-whisper>=1.0
 ctranslate2>=4.0
 sentencepiece>=0.2
